@@ -146,7 +146,7 @@
       text-underline-offset: 2px;
     }
 
-    /* LÍNEA JERÁRQUICA DE GRUPOS DE INICIO */
+    /* LÍNEA JERÁRQUICA POR PERIODO Y MES DE MATRÍCULA */
     .jerarquia-list { display: flex; flex-direction: column; gap: 14px; }
     .periodo-bloque {
       background: var(--panel);
@@ -172,46 +172,40 @@
       font-weight: 700;
     }
     .cond-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .mes-rama {
-      background: rgba(15, 23, 42, 0.55);
-      border: 1px solid rgba(56, 189, 248, 0.22);
-      border-left: 3px solid var(--accent);
-      border-radius: 10px;
-      padding: 11px 13px;
-      margin-top: 10px;
-    }
-    .mes-head {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-    .mes-titulo { font-size: 0.88rem; font-weight: 700; color: #7dd3fc; }
-    .grupos-grid {
+    .meses-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
       gap: 10px;
     }
-    .grupo-detalle-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 10px 12px;
+    .mes-card-click {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
     }
-    .grupo-detalle-top {
+    .mes-card-click:hover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+      transform: translateY(-1px);
+    }
+    .mes-card-top {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
       gap: 8px;
-      font-weight: 700;
-      font-size: 0.86rem;
+      margin-bottom: 6px;
     }
-    .grupo-detalle-sub {
-      font-size: 0.74rem;
-      color: var(--muted);
-      margin-top: 4px;
+    .mes-titulo { font-size: 0.92rem; font-weight: 700; color: #7dd3fc; }
+    .mes-sub { font-size: 0.75rem; color: var(--muted); margin-bottom: 8px; }
+    .mes-cta {
+      margin-top: 8px;
+      font-size: 0.73rem;
+      font-weight: 700;
+      color: var(--accent);
+      display: inline-block;
     }
 
     .cotejo-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
@@ -357,8 +351,8 @@
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 12px;
-      width: min(860px, 100%);
-      max-height: 82vh;
+      width: min(980px, 100%);
+      max-height: 85vh;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -366,12 +360,22 @@
     .modal-head {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
       gap: 10px;
       padding: 12px 16px;
       border-bottom: 1px solid var(--border);
     }
     .modal-body { padding: 14px 16px; overflow: auto; }
+    .resumen-grupos-modal {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+      padding: 10px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
     .hidden { display: none; }
   </style>
 </head>
@@ -624,16 +628,16 @@
     </div>
   </section>
 
-  <!-- VISTA 6: LÍNEA JERÁRQUICA DE GRUPOS DE INICIO -->
+  <!-- VISTA 6: LÍNEA POR PERIODO Y MES DE MATRÍCULA (CON DETALLE AL CLIC) -->
   <section id="tab-linea-grupos" class="hidden">
     <div class="toolbar">
       <select id="filtro-periodo-lg">
         <option value="">Todos los periodos</option>
       </select>
       <select id="filtro-mes-lg">
-        <option value="">Todos los meses inicio</option>
+        <option value="">Todos los meses de matrícula</option>
       </select>
-      <input type="text" id="filtro-buscar-lg" placeholder="Buscar grupo de inicio..." style="min-width:220px;" />
+      <input type="text" id="filtro-buscar-lg" placeholder="Filtrar por mes o grupo de inicio dentro..." style="min-width:240px;" />
       <span class="sub" id="resumen-linea-grupos"></span>
     </div>
     <div class="jerarquia-list" id="linea-grupos-contenedor"></div>
@@ -678,6 +682,38 @@
     </div>
   </div>
 
+  <!-- MODAL DETALLE ALUMNOS POR MES DE MATRÍCULA (GRUPO DE INICIO COMO DETALLE) -->
+  <div class="modal-backdrop" id="modal-detalle-mes">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="mm-titulo">Detalle del Mes</h2>
+          <div class="sub" id="mm-subtitulo"></div>
+        </div>
+        <button class="action-btn" id="btn-cerrar-mm">Cerrar ✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="resumen-grupos-modal" id="mm-resumen-grupos"></div>
+        <div class="table-wrap" style="max-height:55vh;">
+          <table>
+            <thead>
+              <tr>
+                <th>Cod Alumno</th>
+                <th>Carrera</th>
+                <th>Grupo Inicio Orig.</th>
+                <th>Grupo Inicio Vig.</th>
+                <th>Condición</th>
+                <th>Estado Mat.</th>
+                <th class="num">Cur. Vál.</th>
+              </tr>
+            </thead>
+            <tbody id="mm-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     const PAGE_SIZE = 250;
     const PERIODOS_POR_PAGINA_LG = 12;
@@ -697,11 +733,12 @@
     let pagCont = 1;
     let pagLg = 1;
 
-    let alumnoSeleccionado = ""; // formato "carrera||cod_alumno" o "cod_alumno"
-    let listaAlumnosCotejoActual = []; // array de claves "carrera||cod_alumno"
+    let alumnoSeleccionado = "";
+    let listaAlumnosCotejoActual = [];
 
     let indexCursosPorPeriodo = new Map();
     let cachePerfilesCarrera = null;
+    let indexDetalleMesLinea = new Map();
 
     function claveAlumno(carrera, cod) {
       return `${carrera || carreraActualMeta?.carrera || ""}||${String(cod ?? "")}`;
@@ -843,21 +880,26 @@
       return est.startsWith("NO_CONSIDERAR") || est.startsWith("EXCLUIDO");
     }
 
-    function extraerMesInicio(reg) {
-      const directo = reg?.Mes_Inicio ?? reg?.Grupo_Inicio_Mes ?? reg?.Mes_Grupo_Inicio;
-      if (directo !== null && directo !== undefined && String(directo).trim() !== "") {
-        return String(directo).trim();
+    function obtenerMesDatoDirecto(reg) {
+      const camposDato = [
+        reg?.Mes_Inicio,
+        reg?.Mes_Matricula,
+        reg?.Fecha_Matricula,
+        reg?.Fec_Matricula,
+        reg?.Fecha_Inicio,
+        reg?.Fec_Inicio
+      ];
+
+      for (const val of camposDato) {
+        if (val === null || val === undefined || String(val).trim() === "") continue;
+        const txt = String(val).trim();
+        const mIso = txt.match(/^(20\d{2})[-/]?([01]\d)(?:[-/]\d{1,2})?/);
+        if (mIso) return `${mIso[1]}-${mIso[2]}`;
+        const mLat = txt.match(/^\d{1,2}[/-]([01]\d)[/-](20\d{2})/);
+        if (mLat) return `${mLat[2]}-${mLat[1]}`;
+        return txt;
       }
-      const grupo = String(reg?.Grupo_Inicio_Original || reg?.Grupo_Inicio || "");
-      const mParen = grupo.match(/\((\d{6})\)/);
-      if (mParen) {
-        return `${mParen[1].slice(0, 4)}-${mParen[1].slice(4, 6)}`;
-      }
-      const mIso = grupo.match(/\b(20\d{2})[-/]?([01]\d)\b/);
-      if (mIso) {
-        return `${mIso[1]}-${mIso[2]}`;
-      }
-      return "Sin mes";
+      return "Sin dato";
     }
 
     function acumularCondicionUnica(mapAlumnos, carrera, codAlumno, condicion) {
@@ -895,13 +937,75 @@
       `;
     }
 
+    function abrirModalDetalleMes(periodo, mes) {
+      const info = indexDetalleMesLinea.get(`${periodo}||${mes}`);
+      if (!info) return;
+
+      const porGrupo = new Map();
+      info.filas.forEach(r => {
+        const grp = String(r.Grupo_Inicio_Original || r.Grupo_Inicio || "SIN_GRUPO");
+        const cod = String(r.Base_Cod_Alumno || "");
+        if (!cod) return;
+        if (!porGrupo.has(grp)) porGrupo.set(grp, new Map());
+        acumularCondicionUnica(porGrupo.get(grp), r.Base_Carrera, cod, r.Calc_Condicion);
+      });
+
+      const statsMes = resumenConteoCondiciones(info.alumnosMap);
+      document.getElementById("mm-titulo").textContent = `Periodo ${periodo} · Mes: ${mes}`;
+      document.getElementById("mm-subtitulo").innerHTML =
+        `Total matriculados únicos: <strong>${statsMes.unicos}</strong> (NE: ${statsMes.ne} · RE: ${statsMes.re} · PA: ${statsMes.pa})`;
+
+      const gruposOrdenados = [...porGrupo.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+      document.getElementById("mm-resumen-grupos").innerHTML = gruposOrdenados.length > 0
+        ? `<div style="width:100%;font-size:0.75rem;color:var(--muted);margin-bottom:4px;">Desglose por Grupo de Inicio (detalle):</div>` +
+          gruposOrdenados.map(([grp, mAl]) => {
+            const st = resumenConteoCondiciones(mAl);
+            return `<span class="badge b-ok">${grp}: ${st.unicos} al. (NE:${st.ne} · RE:${st.re} · PA:${st.pa})</span>`;
+          }).join(" ")
+        : `<span class="sub">Sin grupos asociados.</span>`;
+
+      const filasOrdenadas = [...info.filas].sort((a, b) =>
+        String(a.Grupo_Inicio_Original || "").localeCompare(String(b.Grupo_Inicio_Original || "")) ||
+        String(a.Base_Cod_Alumno || "").localeCompare(String(b.Base_Cod_Alumno || ""))
+      );
+
+      document.getElementById("mm-tbody").innerHTML = filasOrdenadas.map(r => `
+        <tr>
+          <td><span class="link-cod" data-cod-jump="${r.Base_Cod_Alumno}" data-car-jump="${r.Base_Carrera || ""}">${r.Base_Cod_Alumno ?? ""}</span></td>
+          <td>${r.Base_Carrera ?? ""}</td>
+          <td><strong>${r.Grupo_Inicio_Original ?? "-"}</strong></td>
+          <td>${r.Grupo_Inicio_Vigente ?? "-"}</td>
+          <td>${badgeCondicion(r.Calc_Condicion)}</td>
+          <td>${r.Mat_Estado ?? "-"}</td>
+          <td class="num">${r.Cur_Cantidad ?? 0}</td>
+        </tr>
+      `).join("");
+
+      document.getElementById("modal-detalle-mes").classList.add("open");
+
+      document.querySelectorAll("#mm-tbody .link-cod[data-cod-jump]").forEach(el => {
+        el.addEventListener("click", () => {
+          document.getElementById("modal-detalle-mes").classList.remove("open");
+          abrirEnCotejo(el.dataset.codJump, el.dataset.carJump);
+        });
+      });
+    }
+
+    document.getElementById("btn-cerrar-mm").addEventListener("click", () => {
+      document.getElementById("modal-detalle-mes").classList.remove("open");
+    });
+    document.getElementById("modal-detalle-mes").addEventListener("click", e => {
+      if (e.target.id === "modal-detalle-mes") e.currentTarget.classList.remove("open");
+    });
+
     function renderLineaGrupos() {
+      indexDetalleMesLinea.clear();
       const periodosMap = new Map();
 
       alumnosData.forEach(r => {
         if (esRegistroExcluido(r)) return;
         const per = String(r.Mat_Periodo || "Sin periodo");
-        const mes = extraerMesInicio(r);
+        const mes = obtenerMesDatoDirecto(r);
         const grp = String(r.Grupo_Inicio_Original || r.Grupo_Inicio || "SIN_GRUPO");
         const car = String(r.Base_Carrera || carreraActualMeta?.carrera || "");
         const cod = String(r.Base_Cod_Alumno || "");
@@ -921,22 +1025,19 @@
           pObj.meses.set(mes, {
             mes,
             alumnosMes: new Map(),
-            grupos: new Map()
+            gruposSet: new Set(),
+            filas: []
           });
         }
         const mObj = pObj.meses.get(mes);
         acumularCondicionUnica(mObj.alumnosMes, car, cod, cond);
+        mObj.gruposSet.add(grp);
+        mObj.filas.push(r);
 
-        const gKey = `${car}||${grp}`;
-        if (!mObj.grupos.has(gKey)) {
-          mObj.grupos.set(gKey, {
-            grupo: grp,
-            carrera: car,
-            alumnosGrupo: new Map()
-          });
+        const keyDetalle = `${per}||${mes}`;
+        if (!indexDetalleMesLinea.has(keyDetalle)) {
+          indexDetalleMesLinea.set(keyDetalle, { alumnosMap: mObj.alumnosMes, filas: mObj.filas });
         }
-        const gObj = mObj.grupos.get(gKey);
-        acumularCondicionUnica(gObj.alumnosGrupo, car, cod, cond);
       });
 
       const periodosOrdenados = [...periodosMap.values()].sort((a, b) =>
@@ -954,44 +1055,36 @@
       const mesesOrdenados = [...mesesSet].sort();
       const selMes = document.getElementById("filtro-mes-lg");
       const mesPrev = selMes.value;
-      selMes.innerHTML = `<option value="">Todos los meses inicio (${mesesOrdenados.length})</option>` +
+      selMes.innerHTML = `<option value="">Todos los meses (${mesesOrdenados.length})</option>` +
         mesesOrdenados.map(m => `<option value="${m}">${m}</option>`).join("");
       if (mesesOrdenados.includes(mesPrev)) selMes.value = mesPrev;
 
       const perFiltro = selPer.value;
       const mesFiltro = selMes.value;
-      const qGrupo = document.getElementById("filtro-buscar-lg").value.trim().toLowerCase();
+      const qTexto = document.getElementById("filtro-buscar-lg").value.trim().toLowerCase();
 
       const periodosFiltrados = [];
-      let totalGruposVisibles = 0;
+      let totalMesesVisibles = 0;
 
       periodosOrdenados.forEach(p => {
         if (perFiltro && p.periodo !== perFiltro) return;
 
-        const mesesFiltrados = [];
-        [...p.meses.values()]
+        const mesesFiltrados = [...p.meses.values()]
+          .filter(m => {
+            if (mesFiltro && m.mes !== mesFiltro) return false;
+            if (!qTexto) return true;
+            const hitMes = m.mes.toLowerCase().includes(qTexto);
+            const hitGrupo = [...m.gruposSet].some(g => g.toLowerCase().includes(qTexto));
+            return hitMes || hitGrupo;
+          })
           .sort((a, b) => String(a.mes).localeCompare(String(b.mes)))
-          .forEach(m => {
-            if (mesFiltro && m.mes !== mesFiltro) return;
-
-            const gruposFiltrados = [...m.grupos.values()]
-              .filter(g => !qGrupo || g.grupo.toLowerCase().includes(qGrupo) || g.carrera.toLowerCase().includes(qGrupo))
-              .sort((a, b) => a.grupo.localeCompare(b.grupo));
-
-            if (gruposFiltrados.length > 0) {
-              totalGruposVisibles += gruposFiltrados.length;
-              mesesFiltrados.push({
-                ...m,
-                statsMes: resumenConteoCondiciones(m.alumnosMes),
-                gruposLista: gruposFiltrados.map(g => ({
-                  ...g,
-                  statsGrupo: resumenConteoCondiciones(g.alumnosGrupo)
-                }))
-              });
-            }
-          });
+          .map(m => ({
+            ...m,
+            statsMes: resumenConteoCondiciones(m.alumnosMes)
+          }));
 
         if (mesesFiltrados.length > 0) {
+          totalMesesVisibles += mesesFiltrados.length;
           periodosFiltrados.push({
             ...p,
             statsPeriodo: resumenConteoCondiciones(p.alumnosPeriodo),
@@ -1001,7 +1094,7 @@
       });
 
       document.getElementById("resumen-linea-grupos").textContent =
-        `${periodosFiltrados.length} periodo(s) · ${totalGruposVisibles} grupo(s) de inicio`;
+        `${periodosFiltrados.length} periodo(s) · ${totalMesesVisibles} bloque(s) de mes`;
 
       const totalPages = Math.max(1, Math.ceil(periodosFiltrados.length / PERIODOS_POR_PAGINA_LG));
       if (pagLg > totalPages) pagLg = totalPages;
@@ -1021,28 +1114,28 @@
               </div>
               ${renderPillsCondicion(p.statsPeriodo)}
             </div>
-            ${p.mesesLista.map(m => `
-              <div class="mes-rama">
-                <div class="mes-head">
-                  <div class="mes-titulo">Mes Inicio: ${m.mes} <span class="sub" style="font-weight:400;">(${m.gruposLista.length} grupo(s))</span></div>
+            <div class="meses-grid">
+              ${p.mesesLista.map(m => `
+                <div class="mes-card-click" data-per-mes="${p.periodo}||${m.mes}" title="Clic para ver alumnos y su Grupo de Inicio como detalle">
+                  <div class="mes-card-top">
+                    <span class="mes-titulo">Mes: ${m.mes}</span>
+                    <strong>${m.statsMes.unicos} al.</strong>
+                  </div>
+                  <div class="mes-sub">Incluye ${m.gruposSet.size} grupo(s) de inicio</div>
                   ${renderPillsCondicion(m.statsMes)}
+                  <span class="mes-cta">Ver detalle de alumnos y grupos →</span>
                 </div>
-                <div class="grupos-grid">
-                  ${m.gruposLista.map(g => `
-                    <div class="grupo-detalle-card">
-                      <div class="grupo-detalle-top">
-                        <span>${g.grupo}</span>
-                        <span>${g.statsGrupo.unicos} al.</span>
-                      </div>
-                      <div class="grupo-detalle-sub">${g.carrera ? `${g.carrera} · ` : ""}Mes: ${m.mes} · Periodo: ${p.periodo}</div>
-                      <div style="margin-top:7px;">${renderPillsCondicion(g.statsGrupo)}</div>
-                    </div>
-                  `).join("")}
-                </div>
-              </div>
-            `).join("")}
+              `).join("")}
+            </div>
           </div>
         `).join("");
+
+        cont.querySelectorAll(".mes-card-click[data-per-mes]").forEach(card => {
+          card.addEventListener("click", () => {
+            const [per, mes] = card.dataset.perMes.split("||");
+            abrirModalDetalleMes(per, mes);
+          });
+        });
       }
 
       const desde = periodosFiltrados.length === 0 ? 0 : inicio + 1;
