@@ -382,7 +382,7 @@
       <div class="sub" id="subtitulo-carrera">Inicializando visor...</div>
     </div>
     <div class="header-controls">
-      <select id="select-carrera" title="Seleccionar carrera" style="min-width:260px;">
+      <select id="select-carrera" title="Seleccionar carrera" style="min-width:270px;">
         <option value="">Cargando carreras...</option>
       </select>
       <span class="status-pill" id="estado-carga">Cargando...</span>
@@ -697,11 +697,15 @@
     let pagCont = 1;
     let pagLg = 1;
 
-    let alumnoSeleccionado = "";
-    let listaAlumnosCotejoActual = [];
+    let alumnoSeleccionado = ""; // formato "carrera||cod_alumno" o "cod_alumno"
+    let listaAlumnosCotejoActual = []; // array de claves "carrera||cod_alumno"
 
     let indexCursosPorPeriodo = new Map();
     let cachePerfilesCarrera = null;
+
+    function claveAlumno(carrera, cod) {
+      return `${carrera || carreraActualMeta?.carrera || ""}||${String(cod ?? "")}`;
+    }
 
     function badgeCondicion(c) {
       if (c === "NE") return `<span class="badge b-ne">NE</span>`;
@@ -845,7 +849,6 @@
         return String(directo).trim();
       }
       const grupo = String(reg?.Grupo_Inicio_Original || reg?.Grupo_Inicio || "");
-      // Busca paréntesis con 6 dígitos tipo (201202) o YYYY-MM o YYYY/MM
       const mParen = grupo.match(/\((\d{6})\)/);
       if (mParen) {
         return `${mParen[1].slice(0, 4)}-${mParen[1].slice(4, 6)}`;
@@ -857,14 +860,14 @@
       return "Sin mes";
     }
 
-    function acumularCondicionUnica(mapAlumnos, codAlumno, condicion) {
+    function acumularCondicionUnica(mapAlumnos, carrera, codAlumno, condicion) {
       if (!codAlumno) return;
-      const cod = String(codAlumno);
+      const key = claveAlumno(carrera, codAlumno);
       const condNorm = String(condicion || "").trim().toUpperCase();
-      if (!mapAlumnos.has(cod)) {
-        mapAlumnos.set(cod, { ne: false, re: false, pa: false });
+      if (!mapAlumnos.has(key)) {
+        mapAlumnos.set(key, { ne: false, re: false, pa: false });
       }
-      const entry = mapAlumnos.get(cod);
+      const entry = mapAlumnos.get(key);
       if (condNorm === "NE") entry.ne = true;
       else if (condNorm === "RE") entry.re = true;
       else if (condNorm === "PA") entry.pa = true;
@@ -893,8 +896,6 @@
     }
 
     function renderLineaGrupos() {
-      // Construir jerarquía Periodo -> Mes Inicio -> Grupo Inicio
-      // Preferimos registros no excluidos para conteo de NE / RE / PA y alumnos únicos del periodo
       const periodosMap = new Map();
 
       alumnosData.forEach(r => {
@@ -902,6 +903,7 @@
         const per = String(r.Mat_Periodo || "Sin periodo");
         const mes = extraerMesInicio(r);
         const grp = String(r.Grupo_Inicio_Original || r.Grupo_Inicio || "SIN_GRUPO");
+        const car = String(r.Base_Carrera || carreraActualMeta?.carrera || "");
         const cod = String(r.Base_Cod_Alumno || "");
         const cond = r.Calc_Condicion;
 
@@ -913,7 +915,7 @@
           });
         }
         const pObj = periodosMap.get(per);
-        acumularCondicionUnica(pObj.alumnosPeriodo, cod, cond);
+        acumularCondicionUnica(pObj.alumnosPeriodo, car, cod, cond);
 
         if (!pObj.meses.has(mes)) {
           pObj.meses.set(mes, {
@@ -923,23 +925,24 @@
           });
         }
         const mObj = pObj.meses.get(mes);
-        acumularCondicionUnica(mObj.alumnosMes, cod, cond);
+        acumularCondicionUnica(mObj.alumnosMes, car, cod, cond);
 
-        if (!mObj.grupos.has(grp)) {
-          mObj.grupos.set(grp, {
+        const gKey = `${car}||${grp}`;
+        if (!mObj.grupos.has(gKey)) {
+          mObj.grupos.set(gKey, {
             grupo: grp,
+            carrera: car,
             alumnosGrupo: new Map()
           });
         }
-        const gObj = mObj.grupos.get(grp);
-        acumularCondicionUnica(gObj.alumnosGrupo, cod, cond);
+        const gObj = mObj.grupos.get(gKey);
+        acumularCondicionUnica(gObj.alumnosGrupo, car, cod, cond);
       });
 
       const periodosOrdenados = [...periodosMap.values()].sort((a, b) =>
         String(a.periodo).localeCompare(String(b.periodo))
       );
 
-      // Poblar selects de filtro sin perder selección actual
       const selPer = document.getElementById("filtro-periodo-lg");
       const perPrev = selPer.value;
       selPer.innerHTML = `<option value="">Todos los periodos (${periodosOrdenados.length})</option>` +
@@ -972,7 +975,7 @@
             if (mesFiltro && m.mes !== mesFiltro) return;
 
             const gruposFiltrados = [...m.grupos.values()]
-              .filter(g => !qGrupo || g.grupo.toLowerCase().includes(qGrupo))
+              .filter(g => !qGrupo || g.grupo.toLowerCase().includes(qGrupo) || g.carrera.toLowerCase().includes(qGrupo))
               .sort((a, b) => a.grupo.localeCompare(b.grupo));
 
             if (gruposFiltrados.length > 0) {
@@ -1031,7 +1034,7 @@
                         <span>${g.grupo}</span>
                         <span>${g.statsGrupo.unicos} al.</span>
                       </div>
-                      <div class="grupo-detalle-sub">Mes: ${m.mes} · Periodo: ${p.periodo}</div>
+                      <div class="grupo-detalle-sub">${g.carrera ? `${g.carrera} · ` : ""}Mes: ${m.mes} · Periodo: ${p.periodo}</div>
                       <div style="margin-top:7px;">${renderPillsCondicion(g.statsGrupo)}</div>
                     </div>
                   `).join("")}
@@ -1051,13 +1054,13 @@
       document.getElementById("btn-next-lg").disabled = pagLg >= totalPages;
     }
 
-    function detectarCohortesDestino(periodo, cicloModal, grupoOrig) {
+    function detectarCohortesDestino(periodo, cicloModal, grupoOrig, carreraNombre = "") {
       if (!cicloModal || cicloModal < 1 || cicloModal > 4) return [];
       const campoPeriodo = `Periodo_N${cicloModal}`;
       const campoAlumnos = `Alumnos_N${cicloModal}`;
 
       return gruposData
-        .filter(g => g[campoPeriodo] === periodo)
+        .filter(g => g[campoPeriodo] === periodo && (!carreraNombre || !g.Base_Carrera || g.Base_Carrera === carreraNombre))
         .map(g => ({
           grupo: g.Grupo_Inicio,
           alumnos: g[campoAlumnos] ?? 0,
@@ -1067,8 +1070,11 @@
     }
 
     function evaluarPerfilTrayectoriaAlumno(cod, filasAlumno) {
+      const carreraFila = filasAlumno[0]?.Base_Carrera || carreraActualMeta?.carrera || "";
       const grupoOrig = filasAlumno[0]?.Grupo_Inicio_Original || "SIN_GRUPO";
-      const infoGrupo = gruposData.find(g => g.Grupo_Inicio === grupoOrig);
+      const infoGrupo = gruposData.find(
+        g => g.Grupo_Inicio === grupoOrig && (!carreraFila || !g.Base_Carrera || g.Base_Carrera === carreraFila)
+      );
 
       const mapaNiveles = new Map();
       const periodosGrupo = new Set();
@@ -1124,10 +1130,10 @@
           return;
         }
 
-        const infoCur = obtenerInfoCursosPeriodo(cod, r.Mat_Periodo, r.Base_Carrera);
+        const infoCur = obtenerInfoCursosPeriodo(cod, r.Mat_Periodo, carreraFila);
         const cic = infoCur.cicloModal ?? infoCur.cicloMax;
         const nivelEsperadoGrupo = mapaNiveles.get(r.Mat_Periodo);
-        const dests = detectarCohortesDestino(r.Mat_Periodo, cic, grupoOrig);
+        const dests = detectarCohortesDestino(r.Mat_Periodo, cic, grupoOrig, carreraFila);
         const otraCohorte = dests.find(d => !d.esOriginal);
         const postNivel4 = (maxPeriodoGrupo && String(r.Mat_Periodo) > maxPeriodoGrupo) || (cic !== null && cic > 4);
 
@@ -1195,16 +1201,19 @@
       alumnosData.forEach(r => {
         if (!r.Base_Cod_Alumno) return;
         const cod = String(r.Base_Cod_Alumno);
-        if (!porAlumno.has(cod)) porAlumno.set(cod, { cod, filas: [] });
-        porAlumno.get(cod).filas.push(r);
+        const car = String(r.Base_Carrera || carreraActualMeta?.carrera || "");
+        const key = claveAlumno(car, cod);
+        if (!porAlumno.has(key)) porAlumno.set(key, { key, cod, carrera: car, filas: [] });
+        porAlumno.get(key).filas.push(r);
       });
 
       const resultado = new Map();
-      porAlumno.forEach(({ cod, filas }) => {
+      porAlumno.forEach(({ key, cod, carrera, filas }) => {
         filas.sort((a, b) => String(a.Mat_Periodo).localeCompare(String(b.Mat_Periodo)));
-        resultado.set(cod, {
+        resultado.set(key, {
+          key,
           cod,
-          carrera: filas[0]?.Base_Carrera || carreraActualMeta?.carrera || "",
+          carrera,
           grupoOrig: filas[0]?.Grupo_Inicio_Original || "SIN_GRUPO",
           filas,
           perfil: evaluarPerfilTrayectoriaAlumno(cod, filas)
@@ -1271,21 +1280,25 @@
       if (nombreTab === "linea-grupos") renderLineaGrupos();
     }
 
-    function abrirEnCotejo(cod) {
-      alumnoSeleccionado = String(cod);
-      document.getElementById("input-buscar-alumno-cotejo").value = alumnoSeleccionado;
+    function abrirEnCotejo(cod, carreraFila = "") {
+      alumnoSeleccionado = claveAlumno(carreraFila, cod);
+      document.getElementById("input-buscar-alumno-cotejo").value = String(cod);
       document.getElementById("select-filtro-trayectoria-cotejo").value = "TODOS";
       activarTab("cotejo");
     }
 
     function renderKPIs() {
-      const alumnosUnicos = new Set(alumnosData.map(r => r.Base_Cod_Alumno).filter(Boolean)).size;
+      const alumnosUnicos = new Set(
+        alumnosData.filter(r => r.Base_Cod_Alumno).map(r => claveAlumno(r.Base_Carrera, r.Base_Cod_Alumno))
+      ).size;
       const totalNE = resumenData.reduce((a, b) => a + (Number(b.NE_Ingresantes) || 0), 0);
       const totalRE = resumenData.reduce((a, b) => a + (Number(b.RE_Promovidos) || 0), 0);
       const totalPA = resumenData.reduce((a, b) => a + (Number(b.PA_Reincorporados) || 0), 0);
       const totalNoCons = resumenData.reduce((a, b) => a + (Number(b.Alumnos_No_Considerados) || 0), 0);
       const neCiclo2Mas = new Set(
-        alumnosData.filter(r => esRegistroNEConCiclo2Mas(r)).map(r => r.Base_Cod_Alumno).filter(Boolean)
+        alumnosData
+          .filter(r => r.Base_Cod_Alumno && esRegistroNEConCiclo2Mas(r))
+          .map(r => claveAlumno(r.Base_Carrera, r.Base_Cod_Alumno))
       ).size;
       const cursosRuidoCnt = contenedoresData.filter(c => c.Es_Curso_Valido === 0).length;
 
@@ -1433,7 +1446,7 @@
 
         return `
           <tr>
-            <td><span class="link-cod" data-cod-jump="${r.Base_Cod_Alumno}">${r.Base_Cod_Alumno ?? ""}</span></td>
+            <td><span class="link-cod" data-cod-jump="${r.Base_Cod_Alumno}" data-car-jump="${r.Base_Carrera || ""}">${r.Base_Cod_Alumno ?? ""}</span></td>
             <td>${r.Base_Carrera ?? ""}</td>
             <td class="num">${r.Anio_Cod_Alumno ?? "-"}</td>
             <td>${r.Mat_Periodo ?? ""}</td>
@@ -1456,7 +1469,7 @@
       }).join("");
 
       document.querySelectorAll(".link-cod[data-cod-jump]").forEach(el => {
-        el.addEventListener("click", () => abrirEnCotejo(el.dataset.codJump));
+        el.addEventListener("click", () => abrirEnCotejo(el.dataset.codJump, el.dataset.carJump));
       });
 
       const desde = filtrados.length === 0 ? 0 : inicio + 1;
@@ -1538,10 +1551,10 @@
 
       [...mapaPerfiles.values()]
         .filter(item => !grupoFiltro || item.grupoOrig === grupoFiltro)
-        .sort((a, b) => a.cod.localeCompare(b.cod))
+        .sort((a, b) => a.key.localeCompare(b.key))
         .forEach(item => {
           totalBase++;
-          const { cod, perfil } = item;
+          const { key, cod, carrera, perfil } = item;
           if (perfil.esAtipico) cntAtipicos++; else cntRegular++;
           if (perfil.tieneExcedeSinCohorte) cntExcedeSinCoh++;
           if (perfil.tieneCambioCohorteJalados) cntJaladosCoh++;
@@ -1560,7 +1573,7 @@
           else if (modoTrayectoria === "OTRO_DESFASE") pasaFiltro = perfil.tieneOtroDesfase;
           else if (modoTrayectoria === "REGULAR") pasaFiltro = !perfil.esAtipico;
 
-          if (pasaFiltro) alumnosEvaluados.push({ cod, perfil });
+          if (pasaFiltro) alumnosEvaluados.push({ key, cod, carrera, perfil });
         });
 
       const selModo = document.getElementById("select-filtro-trayectoria-cotejo");
@@ -1574,21 +1587,26 @@
       selModo.options[7].textContent = `Atípicos: Otro desfase ciclo/periodo (${cntOtro})`;
       selModo.options[8].textContent = `Solo regulares — siguen su grupo (${cntRegular})`;
 
-      listaAlumnosCotejoActual = alumnosEvaluados.map(x => x.cod);
+      listaAlumnosCotejoActual = alumnosEvaluados.map(x => x.key);
 
       document.getElementById("lista-cod-alumnos").innerHTML =
-        alumnosEvaluados.map(x => `<option value="${x.cod}">${x.perfil.etiqueta}</option>`).join("");
+        alumnosEvaluados.map(x => `<option value="${x.cod}">${x.carrera ? `${x.carrera} · ` : ""}${x.perfil.etiqueta}</option>`).join("");
 
+      const esConsolidado = carreraActualMeta?.slug === "__TODAS__";
       const selAl = document.getElementById("select-alumno-cotejo");
       selAl.innerHTML = `<option value="">Selecciona alumno (${alumnosEvaluados.length})...</option>` +
-        alumnosEvaluados.map(x => `<option value="${x.cod}">${x.cod} — ${x.perfil.etiqueta}</option>`).join("");
+        alumnosEvaluados.map(x => {
+          const prefCar = esConsolidado && x.carrera ? `[${x.carrera}] ` : "";
+          return `<option value="${x.key}">${prefCar}${x.cod} — ${x.perfil.etiqueta}</option>`;
+        }).join("");
 
       if (alumnoSeleccionado && listaAlumnosCotejoActual.includes(alumnoSeleccionado)) {
         selAl.value = alumnoSeleccionado;
       } else if (listaAlumnosCotejoActual.length > 0) {
         alumnoSeleccionado = listaAlumnosCotejoActual[0];
         selAl.value = alumnoSeleccionado;
-        document.getElementById("input-buscar-alumno-cotejo").value = alumnoSeleccionado;
+        const found = alumnosEvaluados.find(x => x.key === alumnoSeleccionado);
+        if (found) document.getElementById("input-buscar-alumno-cotejo").value = found.cod;
       } else {
         alumnoSeleccionado = "";
       }
@@ -1599,18 +1617,22 @@
       document.getElementById("btn-descargar-excel-atipicos").disabled = cntAtipicos === 0;
     }
 
-    function construirCajaNuevaCohorte(cod, filasAlumno, mapaNivelesOrig, grupoOrig) {
-      const mapGrp = new Map(gruposData.map(g => [g.Grupo_Inicio, g]));
+    function construirCajaNuevaCohorte(cod, filasAlumno, mapaNivelesOrig, grupoOrig, carreraFila) {
+      const mapGrp = new Map(
+        gruposData
+          .filter(g => !carreraFila || !g.Base_Carrera || g.Base_Carrera === carreraFila)
+          .map(g => [g.Grupo_Inicio, g])
+      );
       const cohortesAcopladas = [];
       let cohorteActivaObj = null;
 
       filasAlumno.forEach(r => {
         if (esRegistroExcluido(r)) return;
         const nivelOrigObj = mapaNivelesOrig.get(r.Mat_Periodo);
-        const infoCursos = obtenerInfoCursosPeriodo(cod, r.Mat_Periodo, r.Base_Carrera);
+        const infoCursos = obtenerInfoCursosPeriodo(cod, r.Mat_Periodo, carreraFila);
         const cicloLlevado = infoCursos.cicloModal;
 
-        const cohortesDest = detectarCohortesDestino(r.Mat_Periodo, cicloLlevado, grupoOrig);
+        const cohortesDest = detectarCohortesDestino(r.Mat_Periodo, cicloLlevado, grupoOrig, carreraFila);
         const otraCohorte = cohortesDest.find(c => !c.esOriginal);
 
         const salioDeRutaOriginal =
@@ -1693,30 +1715,41 @@
     function renderCotejo() {
       poblarControlesCotejo();
       const cont = document.getElementById("cotejo-detalle");
-      const cod = alumnoSeleccionado;
+      const selKey = alumnoSeleccionado;
 
-      if (!cod) {
+      if (!selKey) {
         cont.innerHTML = `<div class="cotejo-card"><div class="sub">No hay alumnos que coincidan con el filtro seleccionado.</div></div>`;
         return;
       }
 
-      const filasAlumno = alumnosData
-        .filter(r => String(r.Base_Cod_Alumno) === String(cod))
-        .sort((a, b) => String(a.Mat_Periodo).localeCompare(String(b.Mat_Periodo)));
+      const mapaPerfiles = obtenerMapaPerfiles();
+      const itemPerfil = mapaPerfiles.get(selKey);
+      const filasAlumno = itemPerfil
+        ? itemPerfil.filas
+        : alumnosData
+            .filter(r => String(r.Base_Cod_Alumno) === String(selKey))
+            .sort((a, b) => String(a.Mat_Periodo).localeCompare(String(b.Mat_Periodo)));
 
       if (filasAlumno.length === 0) {
-        cont.innerHTML = `<div class="cotejo-card"><div class="sub">No se encontraron registros para el alumno <strong>${cod}</strong>.</div></div>`;
+        cont.innerHTML = `<div class="cotejo-card"><div class="sub">No se encontraron registros para el alumno seleccionado.</div></div>`;
         return;
       }
 
+      const cod = String(filasAlumno[0].Base_Cod_Alumno);
       const carreraFila = filasAlumno[0].Base_Carrera || carreraActualMeta?.carrera || "";
       const grupoOrig = filasAlumno[0].Grupo_Inicio_Original || "SIN_GRUPO";
       const ultimoVigente = [...filasAlumno].reverse().find(r => r.Grupo_Inicio_Vigente)?.Grupo_Inicio_Vigente || grupoOrig;
-      const infoGrupo = gruposData.find(g => g.Grupo_Inicio === grupoOrig);
+      const infoGrupo = gruposData.find(
+        g => g.Grupo_Inicio === grupoOrig && (!carreraFila || !g.Base_Carrera || g.Base_Carrera === carreraFila)
+      );
 
       const periodosAperturadosGrupo = [...new Set(
         alumnosData
-          .filter(r => r.Grupo_Inicio_Original === grupoOrig && !esRegistroExcluido(r))
+          .filter(r =>
+            r.Grupo_Inicio_Original === grupoOrig &&
+            (!carreraFila || !r.Base_Carrera || r.Base_Carrera === carreraFila) &&
+            !esRegistroExcluido(r)
+          )
           .map(r => r.Mat_Periodo)
       )].sort();
 
@@ -1758,7 +1791,7 @@
         `;
       }).join("") : `<div class="sub">Sin ficha de niveles en grupos_niveles.json</div>`;
 
-      const cajaNuevaCohorteHtml = construirCajaNuevaCohorte(cod, filasAlumno, mapaNiveles, grupoOrig);
+      const cajaNuevaCohorteHtml = construirCajaNuevaCohorte(cod, filasAlumno, mapaNiveles, grupoOrig, carreraFila);
 
       const nodosTimeline = periodosAlumnoTodos.map(per => {
         const reg = mapAlumnoPorPeriodo.get(per);
@@ -1781,7 +1814,7 @@
 
         const infoCursos = estaMatriculado ? obtenerInfoCursosPeriodo(cod, per, carreraFila) : { cursos: [], cicloModal: null };
         const cicloLlevado = infoCursos.cicloModal;
-        const cohortesDest = estaMatriculado ? detectarCohortesDestino(per, cicloLlevado, grupoOrig) : [];
+        const cohortesDest = estaMatriculado ? detectarCohortesDestino(per, cicloLlevado, grupoOrig, carreraFila) : [];
 
         let htmlCohorte = "";
         let esAcopladoOtraCohorte = false;
@@ -1858,7 +1891,7 @@
         const estaMatriculado = !esRegistroExcluido(r);
         const infoCursos = estaMatriculado ? obtenerInfoCursosPeriodo(cod, r.Mat_Periodo, carreraFila) : { cursos: [], cicloModal: null };
         const cicloLlevado = infoCursos.cicloModal;
-        const cohortesDest = estaMatriculado ? detectarCohortesDestino(r.Mat_Periodo, cicloLlevado, grupoOrig) : [];
+        const cohortesDest = estaMatriculado ? detectarCohortesDestino(r.Mat_Periodo, cicloLlevado, grupoOrig, carreraFila) : [];
 
         const cohorteTexto = !estaMatriculado ? (r.Estado_Validacion_Registro || "Excluido") :
           (nivelGrpObj && cicloLlevado && nivelGrpObj.num === cicloLlevado)
@@ -1884,7 +1917,7 @@
         `;
       }).join("");
 
-      const perfilActual = evaluarPerfilTrayectoriaAlumno(cod, filasAlumno);
+      const perfilActual = itemPerfil ? itemPerfil.perfil : evaluarPerfilTrayectoriaAlumno(cod, filasAlumno);
 
       cont.innerHTML = `
         <div class="cotejo-card">
@@ -1942,7 +1975,7 @@
           const reg = mapAlumnoPorPeriodo.get(per);
           const infoCursos = obtenerInfoCursosPeriodo(cod, per, carreraFila);
           const cicloLlevado = infoCursos.cicloModal;
-          const cohortesDest = detectarCohortesDestino(per, cicloLlevado, grupoOrig);
+          const cohortesDest = detectarCohortesDestino(per, cicloLlevado, grupoOrig, carreraFila);
           const cohorteTxt = cohortesDest.length > 0
             ? `Cohorte: ${cohortesDest[0].grupo} (N${cicloLlevado})`
             : (cicloLlevado ? `Ciclo ${cicloLlevado}` : "Ciclo sin especificar");
@@ -1957,7 +1990,9 @@
       const anioCod = filasAlumno[0]?.Anio_Cod_Alumno ?? "";
       const tipoIng = filasAlumno[0]?.Tipo_Ingresante ?? "";
       const carrera = filasAlumno[0]?.Base_Carrera || carreraActualMeta?.carrera || "";
-      const infoGrupo = gruposData.find(g => g.Grupo_Inicio === grupoOrig);
+      const infoGrupo = gruposData.find(
+        g => g.Grupo_Inicio === grupoOrig && (!carrera || !g.Base_Carrera || g.Base_Carrera === carrera)
+      );
 
       const mapaNiveles = new Map();
       if (infoGrupo) {
@@ -1991,7 +2026,7 @@
         const infoCur = obtenerInfoCursosPeriodo(cod, r.Mat_Periodo, carrera);
         const cic = infoCur.cicloModal ?? infoCur.cicloMax;
         const nivelEsp = mapaNiveles.get(r.Mat_Periodo);
-        const dests = detectarCohortesDestino(r.Mat_Periodo, cic, grupoOrig);
+        const dests = detectarCohortesDestino(r.Mat_Periodo, cic, grupoOrig, carrera);
         const otraCohorte = dests.find(d => !d.esOriginal);
 
         if (nivelEsp && cic === nivelEsp) {
@@ -2042,7 +2077,7 @@
       const registrosExportar = [];
       [...mapaPerfiles.values()]
         .filter(item => !grupoFiltro || item.grupoOrig === grupoFiltro)
-        .sort((a, b) => a.cod.localeCompare(b.cod))
+        .sort((a, b) => a.key.localeCompare(b.key))
         .forEach(item => {
           const { cod, filas, perfil } = item;
           const pasaExport =
@@ -2153,15 +2188,18 @@
     });
     document.getElementById("select-alumno-cotejo").addEventListener("change", e => {
       alumnoSeleccionado = e.target.value;
-      document.getElementById("input-buscar-alumno-cotejo").value = alumnoSeleccionado;
+      const item = obtenerMapaPerfiles().get(alumnoSeleccionado);
+      document.getElementById("input-buscar-alumno-cotejo").value = item ? item.cod : "";
       renderCotejo();
     });
     document.getElementById("input-buscar-alumno-cotejo").addEventListener("input", e => {
       const val = e.target.value.trim();
-      const existe = alumnosData.some(a => String(a.Base_Cod_Alumno) === val);
-      if (existe) {
-        alumnoSeleccionado = val;
-        if (!listaAlumnosCotejoActual.includes(val)) {
+      if (!val) return;
+      const mapa = obtenerMapaPerfiles();
+      const coincidencia = [...mapa.values()].find(x => String(x.cod) === val);
+      if (coincidencia) {
+        alumnoSeleccionado = coincidencia.key;
+        if (!listaAlumnosCotejoActual.includes(alumnoSeleccionado)) {
           document.getElementById("select-filtro-trayectoria-cotejo").value = "TODOS";
           document.getElementById("select-grupo-cotejo").value = "";
         }
@@ -2172,7 +2210,8 @@
       const idx = listaAlumnosCotejoActual.indexOf(alumnoSeleccionado);
       if (idx > 0) {
         alumnoSeleccionado = listaAlumnosCotejoActual[idx - 1];
-        document.getElementById("input-buscar-alumno-cotejo").value = alumnoSeleccionado;
+        const item = obtenerMapaPerfiles().get(alumnoSeleccionado);
+        document.getElementById("input-buscar-alumno-cotejo").value = item ? item.cod : "";
         renderCotejo();
       }
     });
@@ -2180,7 +2219,8 @@
       const idx = listaAlumnosCotejoActual.indexOf(alumnoSeleccionado);
       if (idx >= 0 && idx < listaAlumnosCotejoActual.length - 1) {
         alumnoSeleccionado = listaAlumnosCotejoActual[idx + 1];
-        document.getElementById("input-buscar-alumno-cotejo").value = alumnoSeleccionado;
+        const item = obtenerMapaPerfiles().get(alumnoSeleccionado);
+        document.getElementById("input-buscar-alumno-cotejo").value = item ? item.cod : "";
         renderCotejo();
       }
     });
@@ -2227,8 +2267,76 @@
       return [];
     }
 
+    function refrescarVistaTrasCarga(subtituloTexto) {
+      document.getElementById("subtitulo-carrera").textContent = subtituloTexto;
+
+      const anios = [...new Set(resumenData.map(r => r.Mat_Anio).filter(Boolean))].sort((a, b) => b - a);
+      const selAnio = document.getElementById("filtro-anio-res");
+      selAnio.innerHTML = `<option value="">Todos los años</option>` +
+        anios.map(a => `<option value="${a}">${a}</option>`).join("");
+
+      alumnoSeleccionado = "";
+      pagLg = 1;
+      document.getElementById("filtro-periodo-lg").value = "";
+      document.getElementById("filtro-mes-lg").value = "";
+      document.getElementById("filtro-buscar-lg").value = "";
+      document.getElementById("input-buscar-alumno-cotejo").value = "";
+
+      document.getElementById("estado-carga").textContent =
+        `Listo · ${alumnosData.length.toLocaleString("es-PE")} reg. · ${contenedoresData.length.toLocaleString("es-PE")} cont.`;
+
+      renderKPIs();
+      renderResumen(true);
+      renderGrupos(true);
+      renderAlumnos(true);
+      renderContenedores(true);
+      if (!document.getElementById("tab-cotejo").classList.contains("hidden")) renderCotejo();
+      if (!document.getElementById("tab-linea-grupos").classList.contains("hidden")) renderLineaGrupos();
+    }
+
     async function cargarCarreraPorSlug(slug) {
       const estadoEl = document.getElementById("estado-carga");
+
+      if (slug === "__TODAS__") {
+        carreraActualMeta = {
+          slug: "__TODAS__",
+          carrera: "Todas las carreras",
+          grado: catalogoCarreras[0]?.grado || ""
+        };
+        const accRes = [];
+        const accGrp = [];
+        const accAlm = [];
+        const accCur = [];
+
+        for (let i = 0; i < catalogoCarreras.length; i++) {
+          const meta = catalogoCarreras[i];
+          estadoEl.textContent = `Cargando ${i + 1}/${catalogoCarreras.length}: ${meta.carrera}...`;
+          const dirs = [meta.carpeta, `./data/${meta.slug}`, `./posgrado/${meta.slug}`, `./${meta.slug}`].filter(Boolean);
+
+          const [r, g, a, c] = await Promise.all([
+            cargarTablaDesdeCarpetas(dirs, "resumen_periodo.json"),
+            cargarTablaDesdeCarpetas(dirs, "grupos_niveles.json"),
+            cargarTablaDesdeCarpetas(dirs, "trayectoria_alumnos.json"),
+            cargarTablaDesdeCarpetas(dirs, "cursos_trayectoria.json"),
+          ]);
+
+          accRes.push(...r);
+          accGrp.push(...g);
+          accAlm.push(...a);
+          accCur.push(...c);
+        }
+
+        resumenData = accRes;
+        gruposData = accGrp;
+        alumnosData = accAlm;
+        cursosData = accCur;
+        construirIndiceCursosYContenedores();
+
+        const gradoTxt = carreraActualMeta.grado ? `${carreraActualMeta.grado} · ` : "";
+        refrescarVistaTrasCarga(`${gradoTxt}Todas las carreras (${catalogoCarreras.length})`);
+        return;
+      }
+
       estadoEl.textContent = "Cargando carrera...";
 
       carreraActualMeta = catalogoCarreras.find(c => c.slug === slug) || {
@@ -2261,30 +2369,7 @@
 
       const nombreCarreraMostrado = resumenData[0]?.Base_Carrera || carreraActualMeta.carrera || slug;
       const gradoMostrado = resumenData[0]?.Base_Grado || carreraActualMeta.grado || "";
-      document.getElementById("subtitulo-carrera").textContent =
-        `${gradoMostrado ? `${gradoMostrado} · ` : ""}${nombreCarreraMostrado}`;
-
-      const anios = [...new Set(resumenData.map(r => r.Mat_Anio).filter(Boolean))].sort((a, b) => b - a);
-      const selAnio = document.getElementById("filtro-anio-res");
-      selAnio.innerHTML = `<option value="">Todos los años</option>` +
-        anios.map(a => `<option value="${a}">${a}</option>`).join("");
-
-      alumnoSeleccionado = "";
-      pagLg = 1;
-      document.getElementById("filtro-periodo-lg").value = "";
-      document.getElementById("filtro-mes-lg").value = "";
-      document.getElementById("filtro-buscar-lg").value = "";
-      document.getElementById("input-buscar-alumno-cotejo").value = "";
-
-      estadoEl.textContent = `Listo · ${alumnosData.length.toLocaleString("es-PE")} reg. · ${contenedoresData.length.toLocaleString("es-PE")} cont.`;
-
-      renderKPIs();
-      renderResumen(true);
-      renderGrupos(true);
-      renderAlumnos(true);
-      renderContenedores(true);
-      if (!document.getElementById("tab-cotejo").classList.contains("hidden")) renderCotejo();
-      if (!document.getElementById("tab-linea-grupos").classList.contains("hidden")) renderLineaGrupos();
+      refrescarVistaTrasCarga(`${gradoMostrado ? `${gradoMostrado} · ` : ""}${nombreCarreraMostrado}`);
     }
 
     async function init() {
@@ -2293,9 +2378,11 @@
 
       const selCar = document.getElementById("select-carrera");
       if (catalogoCarreras.length > 0) {
-        selCar.innerHTML = catalogoCarreras
-          .map(c => `<option value="${c.slug}">${c.carrera} (${c.alumnos_unicos ?? 0} al.)</option>`)
-          .join("");
+        selCar.innerHTML =
+          `<option value="__TODAS__">Todas las carreras (${catalogoCarreras.length})</option>` +
+          catalogoCarreras
+            .map(c => `<option value="${c.slug}">${c.carrera} (${c.alumnos_unicos ?? 0} al.)</option>`)
+            .join("");
         const inicial = catalogoCarreras[0].slug;
         selCar.value = inicial;
         await cargarCarreraPorSlug(inicial);
