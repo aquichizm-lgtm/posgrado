@@ -882,6 +882,7 @@
 
     function obtenerMesDatoDirecto(reg) {
       const camposDato = [
+        reg?.Mat_Mes_Inicio,
         reg?.Mes_Inicio,
         reg?.Mes_Matricula,
         reg?.Fecha_Matricula,
@@ -891,13 +892,9 @@
       ];
 
       for (const val of camposDato) {
-        if (val === null || val === undefined || String(val).trim() === "") continue;
-        const txt = String(val).trim();
-        const mIso = txt.match(/^(20\d{2})[-/]?([01]\d)(?:[-/]\d{1,2})?/);
-        if (mIso) return `${mIso[1]}-${mIso[2]}`;
-        const mLat = txt.match(/^\d{1,2}[/-]([01]\d)[/-](20\d{2})/);
-        if (mLat) return `${mLat[2]}-${mLat[1]}`;
-        return txt;
+        if (val !== null && val !== undefined && String(val).trim() !== "") {
+          return String(val).trim();
+        }
       }
       return "Sin dato";
     }
