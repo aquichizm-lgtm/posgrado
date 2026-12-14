@@ -146,6 +146,74 @@
       text-underline-offset: 2px;
     }
 
+    /* LÍNEA JERÁRQUICA DE GRUPOS DE INICIO */
+    .jerarquia-list { display: flex; flex-direction: column; gap: 14px; }
+    .periodo-bloque {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .periodo-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .periodo-titulo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .cond-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .mes-rama {
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 11px 13px;
+      margin-top: 10px;
+    }
+    .mes-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .mes-titulo { font-size: 0.88rem; font-weight: 700; color: #7dd3fc; }
+    .grupos-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 10px;
+    }
+    .grupo-detalle-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .grupo-detalle-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 0.86rem;
+    }
+    .grupo-detalle-sub {
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
     .cotejo-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
     .cotejo-card {
       background: var(--panel);
@@ -324,6 +392,7 @@
         <button class="tab-btn" data-tab="alumnos">3. Auditoría Alumnos</button>
         <button class="tab-btn" data-tab="cotejo">4. Cotejo Alumno vs. Grupo</button>
         <button class="tab-btn" data-tab="contenedores">5. Contenedores (Curso)</button>
+        <button class="tab-btn" data-tab="linea-grupos">6. Línea Grupos</button>
       </div>
     </div>
   </header>
@@ -555,6 +624,29 @@
     </div>
   </section>
 
+  <!-- VISTA 6: LÍNEA JERÁRQUICA DE GRUPOS DE INICIO -->
+  <section id="tab-linea-grupos" class="hidden">
+    <div class="toolbar">
+      <select id="filtro-periodo-lg">
+        <option value="">Todos los periodos</option>
+      </select>
+      <select id="filtro-mes-lg">
+        <option value="">Todos los meses inicio</option>
+      </select>
+      <input type="text" id="filtro-buscar-lg" placeholder="Buscar grupo de inicio..." style="min-width:220px;" />
+      <span class="sub" id="resumen-linea-grupos"></span>
+    </div>
+    <div class="jerarquia-list" id="linea-grupos-contenedor"></div>
+    <div class="pagination">
+      <span id="info-pag-lg">Mostrando 0 periodos</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="action-btn" id="btn-prev-lg">← Anterior</button>
+        <span id="num-pag-lg">Página 1</span>
+        <button class="action-btn" id="btn-next-lg">Siguiente →</button>
+      </div>
+    </div>
+  </section>
+
   <!-- MODAL DETALLE CURSOS DEL PERIODO -->
   <div class="modal-backdrop" id="modal-cursos-periodo">
     <div class="modal-card">
@@ -588,6 +680,7 @@
 
   <script>
     const PAGE_SIZE = 250;
+    const PERIODOS_POR_PAGINA_LG = 12;
 
     let catalogoCarreras = [];
     let carreraActualMeta = null;
@@ -602,6 +695,7 @@
     let pagGrp = 1;
     let pagAlm = 1;
     let pagCont = 1;
+    let pagLg = 1;
 
     let alumnoSeleccionado = "";
     let listaAlumnosCotejoActual = [];
@@ -743,6 +837,218 @@
     function esRegistroExcluido(reg) {
       const est = String(reg.Estado_Validacion_Registro || "");
       return est.startsWith("NO_CONSIDERAR") || est.startsWith("EXCLUIDO");
+    }
+
+    function extraerMesInicio(reg) {
+      const directo = reg?.Mes_Inicio ?? reg?.Grupo_Inicio_Mes ?? reg?.Mes_Grupo_Inicio;
+      if (directo !== null && directo !== undefined && String(directo).trim() !== "") {
+        return String(directo).trim();
+      }
+      const grupo = String(reg?.Grupo_Inicio_Original || reg?.Grupo_Inicio || "");
+      // Busca paréntesis con 6 dígitos tipo (201202) o YYYY-MM o YYYY/MM
+      const mParen = grupo.match(/\((\d{6})\)/);
+      if (mParen) {
+        return `${mParen[1].slice(0, 4)}-${mParen[1].slice(4, 6)}`;
+      }
+      const mIso = grupo.match(/\b(20\d{2})[-/]?([01]\d)\b/);
+      if (mIso) {
+        return `${mIso[1]}-${mIso[2]}`;
+      }
+      return "Sin mes";
+    }
+
+    function acumularCondicionUnica(mapAlumnos, codAlumno, condicion) {
+      if (!codAlumno) return;
+      const cod = String(codAlumno);
+      const condNorm = String(condicion || "").trim().toUpperCase();
+      if (!mapAlumnos.has(cod)) {
+        mapAlumnos.set(cod, { ne: false, re: false, pa: false });
+      }
+      const entry = mapAlumnos.get(cod);
+      if (condNorm === "NE") entry.ne = true;
+      else if (condNorm === "RE") entry.re = true;
+      else if (condNorm === "PA") entry.pa = true;
+    }
+
+    function resumenConteoCondiciones(mapAlumnos) {
+      let unicos = 0, ne = 0, re = 0, pa = 0;
+      mapAlumnos.forEach(v => {
+        unicos++;
+        if (v.ne) ne++;
+        if (v.re) re++;
+        if (v.pa) pa++;
+      });
+      return { unicos, ne, re, pa };
+    }
+
+    function renderPillsCondicion(stats) {
+      return `
+        <div class="cond-pills">
+          <span class="badge b-ok">Únicos: ${stats.unicos}</span>
+          <span class="badge b-ne">NE: ${stats.ne}</span>
+          <span class="badge b-re">RE: ${stats.re}</span>
+          <span class="badge b-pa">PA: ${stats.pa}</span>
+        </div>
+      `;
+    }
+
+    function renderLineaGrupos() {
+      // Construir jerarquía Periodo -> Mes Inicio -> Grupo Inicio
+      // Preferimos registros no excluidos para conteo de NE / RE / PA y alumnos únicos del periodo
+      const periodosMap = new Map();
+
+      alumnosData.forEach(r => {
+        if (esRegistroExcluido(r)) return;
+        const per = String(r.Mat_Periodo || "Sin periodo");
+        const mes = extraerMesInicio(r);
+        const grp = String(r.Grupo_Inicio_Original || r.Grupo_Inicio || "SIN_GRUPO");
+        const cod = String(r.Base_Cod_Alumno || "");
+        const cond = r.Calc_Condicion;
+
+        if (!periodosMap.has(per)) {
+          periodosMap.set(per, {
+            periodo: per,
+            alumnosPeriodo: new Map(),
+            meses: new Map()
+          });
+        }
+        const pObj = periodosMap.get(per);
+        acumularCondicionUnica(pObj.alumnosPeriodo, cod, cond);
+
+        if (!pObj.meses.has(mes)) {
+          pObj.meses.set(mes, {
+            mes,
+            alumnosMes: new Map(),
+            grupos: new Map()
+          });
+        }
+        const mObj = pObj.meses.get(mes);
+        acumularCondicionUnica(mObj.alumnosMes, cod, cond);
+
+        if (!mObj.grupos.has(grp)) {
+          mObj.grupos.set(grp, {
+            grupo: grp,
+            alumnosGrupo: new Map()
+          });
+        }
+        const gObj = mObj.grupos.get(grp);
+        acumularCondicionUnica(gObj.alumnosGrupo, cod, cond);
+      });
+
+      const periodosOrdenados = [...periodosMap.values()].sort((a, b) =>
+        String(a.periodo).localeCompare(String(b.periodo))
+      );
+
+      // Poblar selects de filtro sin perder selección actual
+      const selPer = document.getElementById("filtro-periodo-lg");
+      const perPrev = selPer.value;
+      selPer.innerHTML = `<option value="">Todos los periodos (${periodosOrdenados.length})</option>` +
+        periodosOrdenados.map(p => `<option value="${p.periodo}">${p.periodo}</option>`).join("");
+      if (periodosOrdenados.some(p => p.periodo === perPrev)) selPer.value = perPrev;
+
+      const mesesSet = new Set();
+      periodosOrdenados.forEach(p => p.meses.forEach((_, mKey) => mesesSet.add(mKey)));
+      const mesesOrdenados = [...mesesSet].sort();
+      const selMes = document.getElementById("filtro-mes-lg");
+      const mesPrev = selMes.value;
+      selMes.innerHTML = `<option value="">Todos los meses inicio (${mesesOrdenados.length})</option>` +
+        mesesOrdenados.map(m => `<option value="${m}">${m}</option>`).join("");
+      if (mesesOrdenados.includes(mesPrev)) selMes.value = mesPrev;
+
+      const perFiltro = selPer.value;
+      const mesFiltro = selMes.value;
+      const qGrupo = document.getElementById("filtro-buscar-lg").value.trim().toLowerCase();
+
+      const periodosFiltrados = [];
+      let totalGruposVisibles = 0;
+
+      periodosOrdenados.forEach(p => {
+        if (perFiltro && p.periodo !== perFiltro) return;
+
+        const mesesFiltrados = [];
+        [...p.meses.values()]
+          .sort((a, b) => String(a.mes).localeCompare(String(b.mes)))
+          .forEach(m => {
+            if (mesFiltro && m.mes !== mesFiltro) return;
+
+            const gruposFiltrados = [...m.grupos.values()]
+              .filter(g => !qGrupo || g.grupo.toLowerCase().includes(qGrupo))
+              .sort((a, b) => a.grupo.localeCompare(b.grupo));
+
+            if (gruposFiltrados.length > 0) {
+              totalGruposVisibles += gruposFiltrados.length;
+              mesesFiltrados.push({
+                ...m,
+                statsMes: resumenConteoCondiciones(m.alumnosMes),
+                gruposLista: gruposFiltrados.map(g => ({
+                  ...g,
+                  statsGrupo: resumenConteoCondiciones(g.alumnosGrupo)
+                }))
+              });
+            }
+          });
+
+        if (mesesFiltrados.length > 0) {
+          periodosFiltrados.push({
+            ...p,
+            statsPeriodo: resumenConteoCondiciones(p.alumnosPeriodo),
+            mesesLista: mesesFiltrados
+          });
+        }
+      });
+
+      document.getElementById("resumen-linea-grupos").textContent =
+        `${periodosFiltrados.length} periodo(s) · ${totalGruposVisibles} grupo(s) de inicio`;
+
+      const totalPages = Math.max(1, Math.ceil(periodosFiltrados.length / PERIODOS_POR_PAGINA_LG));
+      if (pagLg > totalPages) pagLg = totalPages;
+      const inicio = (pagLg - 1) * PERIODOS_POR_PAGINA_LG;
+      const slice = periodosFiltrados.slice(inicio, inicio + PERIODOS_POR_PAGINA_LG);
+
+      const cont = document.getElementById("linea-grupos-contenedor");
+      if (slice.length === 0) {
+        cont.innerHTML = `<div class="periodo-bloque"><div class="sub">No hay resultados con los filtros actuales.</div></div>`;
+      } else {
+        cont.innerHTML = slice.map(p => `
+          <div class="periodo-bloque">
+            <div class="periodo-head">
+              <div class="periodo-titulo">
+                <span>Periodo ${p.periodo}</span>
+                <span class="sub" style="font-weight:400;">(${p.mesesLista.length} mes(es))</span>
+              </div>
+              ${renderPillsCondicion(p.statsPeriodo)}
+            </div>
+            ${p.mesesLista.map(m => `
+              <div class="mes-rama">
+                <div class="mes-head">
+                  <div class="mes-titulo">Mes Inicio: ${m.mes} <span class="sub" style="font-weight:400;">(${m.gruposLista.length} grupo(s))</span></div>
+                  ${renderPillsCondicion(m.statsMes)}
+                </div>
+                <div class="grupos-grid">
+                  ${m.gruposLista.map(g => `
+                    <div class="grupo-detalle-card">
+                      <div class="grupo-detalle-top">
+                        <span>${g.grupo}</span>
+                        <span>${g.statsGrupo.unicos} al.</span>
+                      </div>
+                      <div class="grupo-detalle-sub">Mes: ${m.mes} · Periodo: ${p.periodo}</div>
+                      <div style="margin-top:7px;">${renderPillsCondicion(g.statsGrupo)}</div>
+                    </div>
+                  `).join("")}
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `).join("");
+      }
+
+      const desde = periodosFiltrados.length === 0 ? 0 : inicio + 1;
+      const hasta = Math.min(inicio + PERIODOS_POR_PAGINA_LG, periodosFiltrados.length);
+      document.getElementById("info-pag-lg").textContent =
+        `Mostrando ${desde}–${hasta} de ${periodosFiltrados.length} periodos`;
+      document.getElementById("num-pag-lg").textContent = `Página ${pagLg} de ${totalPages}`;
+      document.getElementById("btn-prev-lg").disabled = pagLg <= 1;
+      document.getElementById("btn-next-lg").disabled = pagLg >= totalPages;
     }
 
     function detectarCohortesDestino(periodo, cicloModal, grupoOrig) {
@@ -955,13 +1261,14 @@
 
     function activarTab(nombreTab) {
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === nombreTab));
-      ["resumen", "grupos", "alumnos", "cotejo", "contenedores"].forEach(t => {
+      ["resumen", "grupos", "alumnos", "cotejo", "contenedores", "linea-grupos"].forEach(t => {
         document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== nombreTab);
       });
       if (nombreTab === "cotejo") renderCotejo();
       if (nombreTab === "contenedores") renderContenedores(false);
       if (nombreTab === "grupos") renderGrupos(false);
       if (nombreTab === "resumen") renderResumen(false);
+      if (nombreTab === "linea-grupos") renderLineaGrupos();
     }
 
     function abrirEnCotejo(cod) {
@@ -1804,8 +2111,7 @@
     });
 
     document.getElementById("select-carrera").addEventListener("change", e => {
-      const slug = e.target.value;
-      cargarCarreraPorSlug(slug);
+      cargarCarreraPorSlug(e.target.value);
     });
 
     ["filtro-periodo-res", "filtro-anio-res"].forEach(id =>
@@ -1818,6 +2124,13 @@
     ["filtro-contenedor-q", "filtro-estado-contenedor"].forEach(id =>
       document.getElementById(id).addEventListener("input", () => renderContenedores(true))
     );
+
+    ["filtro-periodo-lg", "filtro-mes-lg"].forEach(id =>
+      document.getElementById(id).addEventListener("change", () => { pagLg = 1; renderLineaGrupos(); })
+    );
+    document.getElementById("filtro-buscar-lg").addEventListener("input", () => { pagLg = 1; renderLineaGrupos(); });
+    document.getElementById("btn-prev-lg").addEventListener("click", () => { if (pagLg > 1) { pagLg--; renderLineaGrupos(); } });
+    document.getElementById("btn-next-lg").addEventListener("click", () => { pagLg++; renderLineaGrupos(); });
 
     document.getElementById("btn-prev-res").addEventListener("click", () => { if (pagRes > 1) { pagRes--; renderResumen(false); } });
     document.getElementById("btn-next-res").addEventListener("click", () => { pagRes++; renderResumen(false); });
@@ -1957,6 +2270,10 @@
         anios.map(a => `<option value="${a}">${a}</option>`).join("");
 
       alumnoSeleccionado = "";
+      pagLg = 1;
+      document.getElementById("filtro-periodo-lg").value = "";
+      document.getElementById("filtro-mes-lg").value = "";
+      document.getElementById("filtro-buscar-lg").value = "";
       document.getElementById("input-buscar-alumno-cotejo").value = "";
 
       estadoEl.textContent = `Listo · ${alumnosData.length.toLocaleString("es-PE")} reg. · ${contenedoresData.length.toLocaleString("es-PE")} cont.`;
@@ -1967,6 +2284,7 @@
       renderAlumnos(true);
       renderContenedores(true);
       if (!document.getElementById("tab-cotejo").classList.contains("hidden")) renderCotejo();
+      if (!document.getElementById("tab-linea-grupos").classList.contains("hidden")) renderLineaGrupos();
     }
 
     async function init() {
